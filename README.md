@@ -5,7 +5,7 @@ A zero-dependency Go client and CLI for the official [MySkoda Public API](https:
 ## Features
 
 - API-key authentication through the public API; the key is never sent across a redirect to another host
-- Full vehicle state: doors, windows, lights, fuel, odometer, parking position, climate, charging, and charging profiles
+- Full vehicle state: doors, windows, lights, fuel, odometer, parking position, climate, charging, charging profiles, and supported remote operations
 - Selective reads through the public API's `include` parameter
 - Partial-data errors and API-key/rate-limit response headers
 - Read-only access; this package does not send vehicle commands
@@ -73,7 +73,7 @@ func main() {
 
 Omit the include values to request all supported data. The API currently permits 20 requests per hour for each key. Read the `RateLimit-*` values in `VehicleResponse.Metadata` instead of assuming that limit is fixed.
 
-The `Charging` and `AirConditioning` methods are convenience reads. They request only their corresponding section and return `VehicleDataError` if the public API omits it.
+The `Charging`, `AirConditioning`, and `Operations` methods are convenience reads. They request only their corresponding section and return `VehicleDataError` if the public API omits it.
 
 ## Updating the OpenAPI schema
 
@@ -90,6 +90,7 @@ export SKODA_VIN=TMBJB9NY6RF123456
 go-skoda vehicle
 go-skoda charging
 go-skoda ac
+go-skoda operations
 ```
 
 ## Migration from the private API

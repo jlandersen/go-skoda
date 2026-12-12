@@ -23,6 +23,7 @@ const (
 	IncludeActiveVentilation = api.GetVehicleParamsIncludeActiveVentilation
 	IncludeCharging          = api.GetVehicleParamsIncludeCharging
 	IncludeChargingProfiles  = api.GetVehicleParamsIncludeChargingProfiles
+	IncludeOperations        = api.GetVehicleParamsIncludeOperations
 )
 
 // Vehicle contains the vehicle and the state sections requested from the API.
@@ -84,6 +85,7 @@ const (
 	VehicleErrorChargingProfilesUnsupported  = "CHARGING_PROFILES_UNSUPPORTED"
 	VehicleErrorChargingProfilesDisabled     = "CHARGING_PROFILES_DISABLED"
 	VehicleErrorChargingProfilesUnavailable  = "CHARGING_PROFILES_UNAVAILABLE"
+	VehicleErrorOperationsUnavailable        = "OPERATIONS_UNAVAILABLE"
 )
 
 // VehicleData contains the vehicle and the partial-data errors returned with it.

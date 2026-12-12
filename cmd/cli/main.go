@@ -26,6 +26,8 @@ func main() {
 		cmdCharging(args)
 	case "ac":
 		cmdAirConditioning(args)
+	case "operations":
+		cmdOperations(args)
 	case "help", "-h", "--help":
 		printUsage()
 	default:
@@ -42,6 +44,7 @@ Commands:
   vehicle -vin=VIN             Show all available vehicle data
   charging -vin=VIN            Show charging status
   ac -vin=VIN                  Show air-conditioning status
+  operations -vin=VIN          Show remote operations the vehicle supports
 
 Environment variables:
   SKODA_API_KEY                API key created in the MySkoda app
@@ -74,6 +77,15 @@ func cmdAirConditioning(args []string) {
 		fatal("air conditioning: %v", err)
 	}
 	printJSON(airConditioning)
+}
+
+func cmdOperations(args []string) {
+	client, vin := clientAndVIN(args)
+	operations, err := client.Operations(context.Background(), vin)
+	if err != nil {
+		fatal("operations: %v", err)
+	}
+	printJSON(operations)
 }
 
 func clientAndVIN(args []string) (*skoda.Client, string) {

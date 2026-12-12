@@ -83,6 +83,7 @@ const (
 	GetVehicleParamsIncludeFuelStatus        GetVehicleParamsInclude = "fuelStatus"
 	GetVehicleParamsIncludeInfo              GetVehicleParamsInclude = "info"
 	GetVehicleParamsIncludeOdometer          GetVehicleParamsInclude = "odometer"
+	GetVehicleParamsIncludeOperations        GetVehicleParamsInclude = "operations"
 	GetVehicleParamsIncludeParkingPosition   GetVehicleParamsInclude = "parkingPosition"
 	GetVehicleParamsIncludeStatus            GetVehicleParamsInclude = "status"
 )
@@ -105,6 +106,8 @@ func (e GetVehicleParamsInclude) Valid() bool {
 	case GetVehicleParamsIncludeInfo:
 		return true
 	case GetVehicleParamsIncludeOdometer:
+		return true
+	case GetVehicleParamsIncludeOperations:
 		return true
 	case GetVehicleParamsIncludeParkingPosition:
 		return true
@@ -273,16 +276,25 @@ type ChargingStatus struct {
 	// ChargeType Type of charging. Possible values are:   * AC   * DC   * OFF New values may be added over time, so clients must tolerate values they do not recognize.
 	ChargeType *string `json:"chargeType,omitempty"`
 
+	// ChargingErrorReason Cause of the charging error, as the vehicle reports it. Possible values are:   * OFF   * CHARGING_TO_DEPARTURE_TIME_FINISHED   * IMMEDIATELY_CHARGING_FINISHED   * OPTIMISED_CHARGING_FINISHED   * CHARGING_TO_DEPARTURE_TIME_ACTIVE   * IMMEDIATELY_CHARGING_ACTIVE   * OPTIMISED_CHARGING_ACTIVE   * CHARGING_TO_DEPARTURE_TIME_WAITING   * OPTIMISED_CHARGING_WAITING   * NO_GRID_VOLTAGE   * ERROR_LOCK   * ERROR_CHARGING_SYSTEM   * INITIALIZATION_CHARGING_COMMUNICATION   * IMMEDIATELY_OPTIMISED_CHARGING_ACTIVE   * IMMEDIATELY_OPTIMISED_CHARGING_FINISHED   * EMERGENCY_CHARGING   * CHARGING_INTERRUPT_BY_USER   * PLUG_RELEASABLE New values may be added over time, so clients must tolerate values they do not recognize. The field is present only when `state` is `CHARGING_ERROR` and the vehicle reports a cause.
+	ChargingErrorReason *string `json:"chargingErrorReason,omitempty"`
+
 	// ChargingRateInKilometersPerHour Rate of charging in kilometers per hour.
 	ChargingRateInKilometersPerHour *float64 `json:"chargingRateInKilometersPerHour,omitempty"`
 
 	// FullyChargedAt Timestamp when the vehicle is expected to be fully charged
 	FullyChargedAt *time.Time `json:"fullyChargedAt,omitempty"`
 
+	// PlugConnectionState Connection state of the charging cable plugs, as the vehicle reports it. Possible values are:   * CONNECTED   * DISCONNECTED New values may be added over time, so clients must tolerate values they do not recognize. The field is omitted when the vehicle reports no usable value.
+	PlugConnectionState *string `json:"plugConnectionState,omitempty"`
+
+	// PlugLockState Lock state of the charging cable plugs, as the vehicle reports it. Possible values are:   * LOCKED   * UNLOCKED New values may be added over time, so clients must tolerate values they do not recognize. The field is omitted when the vehicle reports no usable value.
+	PlugLockState *string `json:"plugLockState,omitempty"`
+
 	// RemainingTimeToFullyChargedInMinutes Remaining charging time to complete in minutes.
 	RemainingTimeToFullyChargedInMinutes *int32 `json:"remainingTimeToFullyChargedInMinutes,omitempty"`
 
-	// State Charging state. Possible values are:   * CONNECT_CABLE   * CHARGING   * CONSERVING   * READY_FOR_CHARGING   * DISCHARGING   * CHARGING_INTERRUPTED
+	// State Charging state, derived from the charging process state and the plug state the vehicle reports, using the same rules as the MyŠkoda app. Possible values are:   * CONNECT_CABLE   * CHARGING   * CONSERVING   * READY_FOR_CHARGING   * DISCHARGING   * CHARGING_INTERRUPTED   * CHARGING_ERROR New values may be added over time, so clients must tolerate values they do not recognize.  `CHARGING_ERROR` means that the vehicle reports a charging error while the cable is not disconnected, for example when a phase of the charging station is switched off during charging. `chargingErrorReason` then tells the cause, if the vehicle reports one.  The field is omitted when the reported combination has no published name. This happens in everyday situations, for example when the cable is plugged in and unlocked while no charging process runs, or when the vehicle reports its charging status as invalid, for example shortly after a drive. No entry is added to the `errors` list in that case. An omitted state never means the plug was reported as disconnected - a disconnected plug is always reported as `CONNECT_CABLE`. Read `plugConnectionState` to tell whether the cable is plugged in, and treat an omitted state as unknown rather than as any specific state.
 	State *string `json:"state,omitempty"`
 }
 
@@ -491,6 +503,9 @@ type Vehicle struct {
 	// Odometer Current odometer reading of the vehicle. When explicitly requested (via `include`) for a vehicle that does not support it, `odometer` is omitted and `errors` contains `ODOMETER_UNSUPPORTED`. Likewise, a supported but currently disabled odometer reading is reported via `ODOMETER_DISABLED`, and a reading that could not be retrieved via `ODOMETER_UNAVAILABLE`.
 	Odometer *Odometer `json:"odometer,omitempty"`
 
+	// Operations Remote operations the vehicle supports, derived from the vehicle's capabilities. An operation is listed when the vehicle supports it; it may still be temporarily rejected when executed (e.g. while the vehicle is in workshop mode). When the supported operations could not be determined, `operations` is omitted and `errors` contains `OPERATIONS_UNAVAILABLE`.
+	Operations *[]VehicleOperation `json:"operations,omitempty"`
+
 	// ParkingPosition Last known parking position of the vehicle. When explicitly requested (via `include`) for a vehicle that does not support it, `parkingPosition` is omitted and `errors` contains `PARKING_POSITION_UNSUPPORTED`. Likewise, a supported but currently disabled parking position is reported via `PARKING_POSITION_DISABLED`. When there is no last known parking position - typically because the vehicle is in motion - the response carries only `state` `IN_MOTION`, without coordinates or address. When the position cannot be retrieved, `parkingPosition` is omitted and `errors` contains `PARKING_POSITION_UNAVAILABLE`.
 	ParkingPosition *ParkingPosition `json:"parkingPosition,omitempty"`
 	RenderUrl       *string          `json:"renderUrl,omitempty"`
@@ -502,13 +517,31 @@ type Vehicle struct {
 	Vin *string `json:"vin,omitempty"`
 }
 
+// VehicleDependentParameter A request body field of an operation whose support depends on the vehicle.
+type VehicleDependentParameter struct {
+	// Name Name of the request body field. Additional values may be added over time. Possible values are:   * targetTemperature - of `startAuxiliaryHeating`, when the vehicle can set the target     temperature of its auxiliary heating   * startMode - of `startAuxiliaryHeating`, when the vehicle can choose the start mode     of its auxiliary heating   * chargingCurrent - of `setChargingCurrent`, when the vehicle accepts the     `REDUCED` or `MAXIMUM` value   * maxChargingCurrentAmpere - of `setChargingCurrent`, when the vehicle accepts a     limit in amperes
+	Name string `json:"name"`
+}
+
 // VehicleError Describes a part of the vehicle data that could not be retrieved, is not supported, or is currently disabled. `*_UNSUPPORTED` errors are only reported for parts explicitly requested via the `include` parameter; when `include` is omitted, unsupported parts are simply absent without an error.
 type VehicleError struct {
 	// Description Detail information about what and why happened.
 	Description *string `json:"description,omitempty"`
 
-	// Type Machine-readable error type identifying the part of the response that is affected. Possible values are:   * RENDER_UNAVAILABLE - the vehicle render image URL could not be retrieved; name and licensePlate are unaffected   * VEHICLE_STATUS_UNSUPPORTED - vehicle status (doors, windows, lights, ...) is not supported   * VEHICLE_STATUS_DISABLED - vehicle status (doors, windows, lights, ...) is supported, but currently disabled   * VEHICLE_STATUS_UNAVAILABLE - vehicle status (doors, windows, lights, ...) could not be retrieved   * FUEL_STATUS_UNSUPPORTED - fuel status is not supported (for example a battery-electric vehicle)   * FUEL_STATUS_DISABLED - fuel status is supported, but currently disabled   * FUEL_STATUS_UNAVAILABLE - fuel status could not be retrieved   * ODOMETER_UNSUPPORTED - odometer reading is not supported   * ODOMETER_DISABLED - odometer reading is supported, but currently disabled   * ODOMETER_UNAVAILABLE - odometer reading could not be retrieved   * PARKING_POSITION_UNSUPPORTED - parking position is not supported   * PARKING_POSITION_DISABLED - parking position is supported, but currently disabled   * PARKING_POSITION_UNAVAILABLE - parking position could not be retrieved   * AIR_CONDITIONING_UNSUPPORTED - air conditioning information is not supported   * AIR_CONDITIONING_DISABLED - air conditioning information is supported, but currently disabled   * AIR_CONDITIONING_UNAVAILABLE - air conditioning information could not be retrieved   * AUXILIARY_HEATING_UNSUPPORTED - auxiliary heating information is not supported   * AUXILIARY_HEATING_DISABLED - auxiliary heating information is supported, but currently disabled   * AUXILIARY_HEATING_UNAVAILABLE - auxiliary heating information could not be retrieved   * ACTIVE_VENTILATION_UNSUPPORTED - active ventilation information is not supported   * ACTIVE_VENTILATION_DISABLED - active ventilation information is supported, but currently disabled   * ACTIVE_VENTILATION_UNAVAILABLE - active ventilation information could not be retrieved   * CHARGING_UNSUPPORTED - charging status is not supported   * CHARGING_DISABLED - charging status is supported, but currently disabled   * CHARGING_UNAVAILABLE - charging status could not be retrieved   * CHARGING_PROFILES_UNSUPPORTED - charging profiles are not supported   * CHARGING_PROFILES_DISABLED - charging profiles are supported, but currently disabled   * CHARGING_PROFILES_UNAVAILABLE - charging profiles could not be retrieved
+	// Type Machine-readable error type identifying the part of the response that is affected. Possible values are:   * RENDER_UNAVAILABLE - the vehicle render image URL could not be retrieved; name and licensePlate are unaffected   * VEHICLE_STATUS_UNSUPPORTED - vehicle status (doors, windows, lights, ...) is not supported   * VEHICLE_STATUS_DISABLED - vehicle status (doors, windows, lights, ...) is supported, but currently disabled   * VEHICLE_STATUS_UNAVAILABLE - vehicle status (doors, windows, lights, ...) could not be retrieved   * FUEL_STATUS_UNSUPPORTED - fuel status is not supported (for example a battery-electric vehicle)   * FUEL_STATUS_DISABLED - fuel status is supported, but currently disabled   * FUEL_STATUS_UNAVAILABLE - fuel status could not be retrieved   * ODOMETER_UNSUPPORTED - odometer reading is not supported   * ODOMETER_DISABLED - odometer reading is supported, but currently disabled   * ODOMETER_UNAVAILABLE - odometer reading could not be retrieved   * PARKING_POSITION_UNSUPPORTED - parking position is not supported   * PARKING_POSITION_DISABLED - parking position is supported, but currently disabled   * PARKING_POSITION_UNAVAILABLE - parking position could not be retrieved   * AIR_CONDITIONING_UNSUPPORTED - air conditioning information is not supported   * AIR_CONDITIONING_DISABLED - air conditioning information is supported, but currently disabled   * AIR_CONDITIONING_UNAVAILABLE - air conditioning information could not be retrieved   * AUXILIARY_HEATING_UNSUPPORTED - auxiliary heating information is not supported   * AUXILIARY_HEATING_DISABLED - auxiliary heating information is supported, but currently disabled   * AUXILIARY_HEATING_UNAVAILABLE - auxiliary heating information could not be retrieved   * ACTIVE_VENTILATION_UNSUPPORTED - active ventilation information is not supported   * ACTIVE_VENTILATION_DISABLED - active ventilation information is supported, but currently disabled   * ACTIVE_VENTILATION_UNAVAILABLE - active ventilation information could not be retrieved   * CHARGING_UNSUPPORTED - charging status is not supported   * CHARGING_DISABLED - charging status is supported, but currently disabled   * CHARGING_UNAVAILABLE - charging status could not be retrieved   * CHARGING_PROFILES_UNSUPPORTED - charging profiles are not supported   * CHARGING_PROFILES_DISABLED - charging profiles are supported, but currently disabled   * CHARGING_PROFILES_UNAVAILABLE - charging profiles could not be retrieved   * OPERATIONS_UNAVAILABLE - the supported operations could not be determined
 	Type string `json:"type"`
+}
+
+// VehicleOperation A remote operation the vehicle supports. Additional fields (e.g. the current availability state of the operation) may be added in the future.
+type VehicleOperation struct {
+	// Name Identifies the operation; matches the `operationId` of the corresponding endpoint of this API. Additional values may be added over time. Possible values are:   * startCharging   * stopCharging   * setChargingCurrent   * setChargingLimit   * setChargeMode   * updateChargingProfile   * startAirConditioning   * stopAirConditioning   * startAuxiliaryHeating   * stopAuxiliaryHeating   * startActiveVentilation   * stopActiveVentilation
+	Name string `json:"name"`
+
+	// RequiresSpin Whether the request of the operation needs the S-PIN of the user.   * true - the request must carry the S-PIN in the field `spin`   * false - the request does not need the S-PIN  The value is set by the operation. In this version, only `startAuxiliaryHeating` has requiresSpin true.
+	RequiresSpin bool `json:"requiresSpin"`
+
+	// VehicleDependentParameters Request body fields of the operation whose support depends on the vehicle. A field is listed when the vehicle supports it; send it only then. Fields of the operation that are not vehicle-dependent are never listed and are always accepted. The list is empty when the operation has no such field, the vehicle supports none of them, or the vehicle data needed to tell which of them it supports could not be retrieved at the moment.
+	VehicleDependentParameters []VehicleDependentParameter `json:"vehicleDependentParameters"`
 }
 
 // VehicleResponse The vehicle with all available data, and a summary of errors that occurred while the data was gathered.

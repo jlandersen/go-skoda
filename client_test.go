@@ -34,7 +34,7 @@ func TestVehicle(t *testing.T) {
 		if r.URL.Path != "/api/v1/vehicles/"+testVIN {
 			t.Errorf("path = %s, want /api/v1/vehicles/%s", r.URL.Path, testVIN)
 		}
-		if got := r.URL.Query().Get("include"); got != "info,status,fuelStatus,odometer,parkingPosition,airConditioning,auxiliaryHeating,activeVentilation,charging,chargingProfiles" {
+		if got := r.URL.Query().Get("include"); got != "info,status,fuelStatus,odometer,parkingPosition,airConditioning,auxiliaryHeating,activeVentilation,charging,chargingProfiles,operations" {
 			t.Errorf("include = %q", got)
 		}
 		if got := r.Header.Get("X-API-Key"); got != "test-api-key" {
@@ -61,7 +61,10 @@ func TestVehicle(t *testing.T) {
 				"charging": {
 					"isVehicleInSavedLocation": true,
 					"status": {
-						"state": "CHARGING",
+						"state": "CHARGING_ERROR",
+						"chargingErrorReason": "NO_GRID_VOLTAGE",
+						"plugConnectionState": "CONNECTED",
+						"plugLockState": "LOCKED",
 						"chargeType": "AC",
 						"chargePowerInKw": 11,
 						"remainingTimeToFullyChargedInMinutes": 90,
@@ -94,7 +97,11 @@ func TestVehicle(t *testing.T) {
 						"timers":[{"id":2,"enabled":true,"time":"07:30","type":"RECURRING","recurringOn":["MONDAY","FRIDAY"]}]
 					}],
 					"currentVehiclePositionProfile":{"id":123456,"name":"Home","targetStateOfChargeInPercent":80,"nextChargingTime":"22:00"}
-				}
+				},
+				"operations": [
+					{"name":"startCharging","requiresSpin":false,"vehicleDependentParameters":[]},
+					{"name":"startAuxiliaryHeating","requiresSpin":true,"vehicleDependentParameters":[{"name":"targetTemperature"},{"name":"startMode"}]}
+				]
 			},
 			"errors": [{"type":"RENDER_UNAVAILABLE","description":"The render could not be retrieved."}]
 		}`))
@@ -117,6 +124,7 @@ func TestVehicle(t *testing.T) {
 		IncludeActiveVentilation,
 		IncludeCharging,
 		IncludeChargingProfiles,
+		IncludeOperations,
 	)
 	if err != nil {
 		t.Fatalf("Vehicle() error = %v", err)
@@ -130,8 +138,18 @@ func TestVehicle(t *testing.T) {
 	if response.Vehicle.Charging == nil || response.Vehicle.Charging.Status == nil {
 		t.Fatal("charging status was not decoded")
 	}
-	if response.Vehicle.Charging.Status.State == nil || *response.Vehicle.Charging.Status.State != ChargingStateCharging {
-		t.Errorf("charging state = %v", response.Vehicle.Charging.Status.State)
+	chargingStatus := response.Vehicle.Charging.Status
+	if chargingStatus.State == nil || *chargingStatus.State != ChargingStateChargingError {
+		t.Errorf("charging state = %v", chargingStatus.State)
+	}
+	if chargingStatus.ChargingErrorReason == nil || *chargingStatus.ChargingErrorReason != ChargingErrorReasonNoGridVoltage {
+		t.Errorf("charging error reason = %v", chargingStatus.ChargingErrorReason)
+	}
+	if chargingStatus.PlugConnectionState == nil || *chargingStatus.PlugConnectionState != PlugConnectionStateConnected {
+		t.Errorf("plug connection state = %v", chargingStatus.PlugConnectionState)
+	}
+	if chargingStatus.PlugLockState == nil || *chargingStatus.PlugLockState != PlugLockStateLocked {
+		t.Errorf("plug lock state = %v", chargingStatus.PlugLockState)
 	}
 	if response.Vehicle.Charging.Status.Battery == nil || *response.Vehicle.Charging.Status.Battery.StateOfChargeInPercent != 75 {
 		t.Fatal("battery state of charge was not decoded")
@@ -169,6 +187,13 @@ func TestVehicle(t *testing.T) {
 	profile := response.Vehicle.ChargingProfiles.Profiles[0]
 	if len(profile.PreferredChargingTimes) != 1 || len(profile.Timers) != 1 {
 		t.Errorf("charging profile = %#v", profile)
+	}
+	if response.Vehicle.Operations == nil || len(*response.Vehicle.Operations) != 2 {
+		t.Fatal("operations were not decoded")
+	}
+	heating := (*response.Vehicle.Operations)[1]
+	if heating.Name != OperationStartAuxiliaryHeating || !heating.RequiresSpin || len(heating.VehicleDependentParameters) != 2 || heating.VehicleDependentParameters[1].Name != VehicleDependentParameterStartMode {
+		t.Errorf("operation = %#v", heating)
 	}
 	if response.Errors == nil || len(*response.Errors) != 1 || (*response.Errors)[0].Type != VehicleErrorRenderUnavailable {
 		t.Errorf("errors = %#v", response.Errors)
@@ -393,6 +418,11 @@ func TestConvenienceReads(t *testing.T) {
 			if err != nil {
 				t.Errorf("writing air-conditioning response: %v", err)
 			}
+		case "operations":
+			_, err := w.Write([]byte(`{"vehicle":{"vin":"TMBJB9NY6RF123456","operations":[{"name":"stopCharging","requiresSpin":false,"vehicleDependentParameters":[]}]}}`))
+			if err != nil {
+				t.Errorf("writing operations response: %v", err)
+			}
 		default:
 			t.Errorf("unexpected include %q", r.URL.Query().Get("include"))
 		}
@@ -413,6 +443,14 @@ func TestConvenienceReads(t *testing.T) {
 	}
 	if airConditioning.State != AirConditioningStateOff {
 		t.Errorf("air conditioning state = %q", airConditioning.State)
+	}
+
+	operations, err := client.Operations(context.Background(), testVIN)
+	if err != nil {
+		t.Fatalf("Operations() error = %v", err)
+	}
+	if len(operations) != 1 || operations[0].Name != OperationStopCharging {
+		t.Errorf("operations = %#v", operations)
 	}
 }
 
