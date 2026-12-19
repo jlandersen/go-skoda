@@ -113,8 +113,8 @@ func (e *VehicleDataError) Error() string {
 // Vehicle returns vehicle information and selected state sections for a VIN.
 // Omitting includes requests every section supported by the vehicle.
 func (c *Client) Vehicle(ctx context.Context, vin string, includes ...Include) (*VehicleResponse, error) {
-	if len(vin) != 17 {
-		return nil, fmt.Errorf("VIN must contain exactly 17 characters")
+	if err := validateVIN(vin); err != nil {
+		return nil, err
 	}
 	for _, include := range includes {
 		if !include.Valid() {
@@ -122,7 +122,7 @@ func (c *Client) Vehicle(ctx context.Context, vin string, includes ...Include) (
 		}
 	}
 
-	requestURL := fmt.Sprintf("%s/api/v1/vehicles/%s", c.baseURL, url.PathEscape(vin))
+	requestURL := c.vehicleURL(vin)
 	if len(includes) > 0 {
 		includeValues := make([]string, len(includes))
 		for i, include := range includes {
@@ -138,6 +138,21 @@ func (c *Client) Vehicle(ctx context.Context, vin string, includes ...Include) (
 		return nil, fmt.Errorf("getting vehicle: %w", err)
 	}
 	return &VehicleResponse{VehicleData: body, Metadata: metadata}, nil
+}
+
+func validateVIN(vin string) error {
+	if len(vin) != 17 {
+		return fmt.Errorf("VIN must contain exactly 17 characters")
+	}
+	return nil
+}
+
+func (c *Client) vehicleURL(vin string, path ...string) string {
+	requestURL := fmt.Sprintf("%s/api/v1/vehicles/%s", c.baseURL, url.PathEscape(vin))
+	for _, segment := range path {
+		requestURL += "/" + url.PathEscape(segment)
+	}
+	return requestURL
 }
 
 func vehicleErrors(response *VehicleResponse) []VehicleError {

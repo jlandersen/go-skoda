@@ -5,6 +5,10 @@ generate:
 output-options:
   include-operation-ids:
     - getVehicle
+    - setChargeMode
+    - setChargingLimit
+    - setChargingCurrent
+    - updateChargingProfile
   overlay:
     path: api/overlay.yaml
     strict: true

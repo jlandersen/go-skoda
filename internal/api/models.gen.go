@@ -184,6 +184,12 @@ type BatteryStatus struct {
 	StateOfChargeInPercent *int32 `json:"stateOfChargeInPercent,omitempty"`
 }
 
+// ChargeMode Charge mode to set for the vehicle.
+type ChargeMode struct {
+	// ChargeMode Charge mode. Possible values are:   * MANUAL   * TIMER   * TIMER_CHARGING_WITH_CLIMATISATION   * PREFERRED_CHARGING_TIMES   * ONLY_OWN_CURRENT   * IMMEDIATE_DISCHARGING   * HOME_STORAGE_CHARGING
+	ChargeMode string `json:"chargeMode"`
+}
+
 // Charging Charging and battery status of the vehicle. Returned only for vehicles that support charging - battery-electric vehicles and plug-in hybrids. Vehicles without a high-voltage battery do not report charging. When explicitly requested (via `include`) for a vehicle that does not support it, `charging` is omitted and `errors` contains `CHARGING_UNSUPPORTED`. Likewise, a supported but currently disabled charging service is reported via `CHARGING_DISABLED`.
 type Charging struct {
 	// CarCapturedTimestamp Timestamp when the data was last captured and sent by the vehicle. Standard ISO 8601 format.
@@ -197,6 +203,21 @@ type Charging struct {
 
 	// Status Charging status information.
 	Status *ChargingStatus `json:"status,omitempty"`
+}
+
+// ChargingCurrent Set exactly one field. Use the field listed in the vehicle's `setChargingCurrent` operation under `vehicleDependentParameters`.
+type ChargingCurrent struct {
+	// ChargingCurrent Charging current setting. Allowed values are REDUCED and MAXIMUM.
+	ChargingCurrent *string `json:"chargingCurrent,omitempty"`
+
+	// MaxChargingCurrentAmpere Maximum charging current in amperes. Allowed values are 5, 10, 13, and 32.
+	MaxChargingCurrentAmpere *int32 `json:"maxChargingCurrentAmpere,omitempty"`
+}
+
+// ChargingLimit Charging limit to set for the vehicle.
+type ChargingLimit struct {
+	// TargetStateOfChargeInPercent Target state of charge in percent. Vehicles typically accept values between 50 and 100 in steps of 10 and reject other values.
+	TargetStateOfChargeInPercent int32 `json:"targetStateOfChargeInPercent"`
 }
 
 // ChargingProfile Information about a charging profile.
@@ -593,3 +614,15 @@ type GetVehicleParams struct {
 
 // GetVehicleParamsInclude defines parameters for GetVehicle.
 type GetVehicleParamsInclude string
+
+// UpdateChargingProfileJSONRequestBody defines body for UpdateChargingProfile for application/json ContentType.
+type UpdateChargingProfileJSONRequestBody = ChargingProfile
+
+// SetChargingCurrentJSONRequestBody defines body for SetChargingCurrent for application/json ContentType.
+type SetChargingCurrentJSONRequestBody = ChargingCurrent
+
+// SetChargingLimitJSONRequestBody defines body for SetChargingLimit for application/json ContentType.
+type SetChargingLimitJSONRequestBody = ChargingLimit
+
+// SetChargeModeJSONRequestBody defines body for SetChargeMode for application/json ContentType.
+type SetChargeModeJSONRequestBody = ChargeMode

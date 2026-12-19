@@ -1,6 +1,7 @@
 package skoda
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -99,12 +100,34 @@ func guardRedirects(httpClient *http.Client) *http.Client {
 }
 
 func (c *Client) doGet(ctx context.Context, requestURL string, dst any) (ResponseMetadata, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
+	return c.do(ctx, http.MethodGet, requestURL, nil, http.StatusOK, dst)
+}
+
+// doPut sends body as JSON. Command endpoints answer 202 Accepted with no body:
+// the vehicle has been asked to apply the change, not confirmed it.
+func (c *Client) doPut(ctx context.Context, requestURL string, body any) (ResponseMetadata, error) {
+	return c.do(ctx, http.MethodPut, requestURL, body, http.StatusAccepted, nil)
+}
+
+func (c *Client) do(ctx context.Context, method, requestURL string, body any, wantStatus int, dst any) (ResponseMetadata, error) {
+	var requestBody io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return ResponseMetadata{}, fmt.Errorf("encoding request: %w", err)
+		}
+		requestBody = bytes.NewReader(encoded)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, requestURL, requestBody)
 	if err != nil {
 		return ResponseMetadata{}, fmt.Errorf("creating request: %w", err)
 	}
 	req.Header.Set("Accept", "application/json, application/problem+json")
 	req.Header.Set("X-API-Key", c.apiKey)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
@@ -112,7 +135,7 @@ func (c *Client) doGet(ctx context.Context, requestURL string, dst any) (Respons
 	}
 
 	metadata := responseMetadata(resp.Header)
-	body, readErr := io.ReadAll(resp.Body)
+	respBody, readErr := io.ReadAll(resp.Body)
 	closeErr := resp.Body.Close()
 	if readErr != nil {
 		return metadata, fmt.Errorf("reading response: %w", readErr)
@@ -121,21 +144,24 @@ func (c *Client) doGet(ctx context.Context, requestURL string, dst any) (Respons
 		return metadata, fmt.Errorf("closing response: %w", closeErr)
 	}
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != wantStatus {
 		apiErr := &APIError{
 			StatusCode: resp.StatusCode,
-			Body:       string(body),
+			Body:       string(respBody),
 			URL:        requestURL,
 			Metadata:   metadata,
 		}
 		var problem ProblemDetail
-		if err := json.Unmarshal(body, &problem); err == nil {
+		if err := json.Unmarshal(respBody, &problem); err == nil {
 			apiErr.Problem = &problem
 		}
 		return metadata, apiErr
 	}
 
-	if err := json.Unmarshal(body, dst); err != nil {
+	if dst == nil {
+		return metadata, nil
+	}
+	if err := json.Unmarshal(respBody, dst); err != nil {
 		return metadata, fmt.Errorf("decoding response: %w", err)
 	}
 	return metadata, nil
@@ -163,7 +189,7 @@ func responseMetadata(header http.Header) ResponseMetadata {
 // ProblemDetail is an RFC 9457 error response from the public API.
 type ProblemDetail = api.ProblemDetail
 
-// APIError is returned when the public API responds with a non-200 status code.
+// APIError is returned when the public API responds with an unexpected status code.
 type APIError struct {
 	StatusCode int
 	Body       string
